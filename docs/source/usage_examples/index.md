@@ -10,4 +10,5 @@ prisoners_dilemma_example
 rock_paper_scissors_example
 rock_paper_scissors_ensemble_example
 coordination_ensemble_example
+gne_energy_example
 ```
