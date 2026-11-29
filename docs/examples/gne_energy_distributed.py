@@ -16,6 +16,7 @@ Provider k runs two parallel dynamics:
   (Lagrange multiplier) of the supply-demand balance.
 """
 
+import matplotlib.pyplot as plt
 import numpy as np
 from popgames import (
     PopulationGame,
@@ -103,7 +104,46 @@ if __name__ == "__main__":
         filename="gne_energy_distributed_kpi.png",
         show=False,
     )
-    # Local estimates of the average demand, local prices (consensus), and supply-demand residual
+    # Local estimates of the average demand, local prices (consensus), and supply-demand residual.
+    # The panels are drawn on our own axes so that we can choose the labels and the legend placement.
+    x_star = population_game.compute_gne().reshape(P, 3)
+    sigma_star = (x_star @ a).mean()  # true aggregate at the GNE
+    f_star = fitness_function(x_star.reshape(-1, 1)).reshape(P, 3)
+    # KKT: on the support of x^k, the payoffs f_i^k - a_i * mu are equal, which gives the common price mu
+    k, (i, j) = next(
+        (k, np.flatnonzero(x_star[k] > 1e-6)[:2])
+        for k in range(P)
+        if (x_star[k] > 1e-6).sum() >= 2
+    )
+    mu_star = (f_star[k, i] - f_star[k, j]) / (a[i] - a[j])
+
+    panels = [
+        (
+            "sigma_hat",
+            r"$\hat{\sigma}^k(t)$",
+            r"$\hat{\sigma}^{%d}$",
+            sigma_star,
+            r"$\sigma(\mathbf{x}^*)$",
+            "lower right",
+        ),
+        (
+            "price",
+            r"$q_{b1}^k(t)$",
+            r"$q_{b1}^{%d}$",
+            mu_star,
+            r"$\mu^*$",
+            "upper right",
+        ),
+        (
+            "residual",
+            "residual",
+            r"$\sum_k (\mathbf{a}^\top\mathbf{x}^k - b^k)$",
+            0.0,
+            "balance",
+            "upper right",
+        ),
+    ]
+    figs, axes = zip(*(plt.subplots(figsize=(4, 2)) for _ in panels))
     ens.plot(
         plot_type="bands",
         variables=[],
@@ -113,8 +153,33 @@ if __name__ == "__main__":
             "residual": lambda run: (A_bar @ run.x).sum(axis=0, keepdims=True)
             - b.sum(),
         },
-        reference={"residual": 0.0},
         plot_deterministic_approximation=True,
-        filename="gne_energy_distributed_consensus.png",
+        ax=list(axes),
+        legend=False,
         show=False,
     )
+    for fig, ax, (name, ylabel, label, ref, ref_label, loc) in zip(figs, axes, panels):
+        lines = [
+            line for line in ax.get_lines() if not line.get_label().startswith("_")
+        ]
+        per_provider = "%d" in label  # one curve per provider, or a single quantity
+        handles = lines[: (P if per_provider else 1)]
+        labels = [label % (k + 1) for k in range(P)] if per_provider else [label]
+        handles.append(ax.plot([], [], color="gray", linestyle=":", linewidth=1.5)[0])
+        labels.append("mean field")
+        handles.append(ax.axhline(ref, color="black", linestyle="--", linewidth=0.8))
+        labels.append(ref_label)
+        ax.set_ylabel(ylabel)
+        ax.legend(
+            handles,
+            labels,
+            loc=loc,
+            ncol=3 if per_provider else 1,
+            fontsize=7,
+            handlelength=1.5,
+            columnspacing=1.0,
+            framealpha=0.9,
+        )
+        fig.tight_layout()
+        fig.savefig(f"gne_energy_distributed_consensus_{name}.png", dpi=200)
+        plt.close(fig)
